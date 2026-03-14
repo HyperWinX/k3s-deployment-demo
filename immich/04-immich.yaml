@@ -1,0 +1,96 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: immich-server
+  namespace: immich
+  labels:
+    application: immich-server
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: immich-server
+  template:
+    metadata:
+      labels:
+        app: immich-server
+    spec:
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: node-role.kubernetes.io/worker
+                    operator: Exists
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              preference:
+                matchExpressions:
+                  - key: node-role.kubernetes.io/preferred
+                    operator: Exists
+      tolerations:
+        - key: "node.kubernetes.io/not-ready"
+          operator: "Exists"
+          effect: "NoExecute"
+          tolerationSeconds: 20
+        - key: "node.kubernetes.io/unreachable"
+          operator: "Exists"
+          effect: "NoExecute"
+          tolerationSeconds: 20
+      initContainers:
+        - name: wait-for-postgres
+          image: busybox:1.36
+          command:
+            - sh
+            - -c
+            - |
+              until nslookup acid-minimal-cluster.immich.svc.cluster.local; do
+                echo "Waiting for PostgreSQL DNS..."
+                sleep 2
+              done
+      containers:
+        - name: immich-server
+          image: docker.hyprnet/immich-app/immich-server:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 2283
+          volumeMounts:
+            - name: immich-uploads
+              mountPath: /usr/src/app/upload
+            - name: immich-thumbnails
+              mountPath: /usr/src/app/thumbnails
+          env:
+            - name: UPLOAD_LOCATION
+              value: /usr/src/app/upload
+            - name: THUMBNAIL_LOCATION
+              value: /usr/src/app/thumbnails
+            - name: DB_HOSTNAME
+              value: acid-minimal-cluster
+            - name: DB_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: postgres.acid-minimal-cluster.credentials.postgresql.acid.zalan.do
+                  key: username
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: postgres.acid-minimal-cluster.credentials.postgresql.acid.zalan.do
+                  key: password
+            - name: DB_VECTOR_EXTENSION
+              value: pgvector
+            - name: DB_SSL_MODE
+              value: require
+            - name: REDIS_HOSTNAME
+              value: localhost
+        - name: immich-redis
+          image: docker.hyprnet/valkey/valkey:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 6379
+      volumes:
+        - name: immich-uploads
+          persistentVolumeClaim:
+            claimName: immich-uploads
+        - name: immich-thumbnails
+          persistentVolumeClaim:
+            claimName: immich-thumbnails

@@ -1,0 +1,17 @@
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: immich-nfs-pv
+  labels:
+    type: nfs
+spec:
+  capacity:
+    storage: 50Gi
+  volumeMode: Filesystem
+  accessModes:
+    - ReadWriteMany
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: "immich-storage"
+  nfs:
+    server: 172.20.10.169
+    path: /mnt/data-pool/root-dataset/immich
